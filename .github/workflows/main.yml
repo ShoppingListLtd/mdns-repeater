@@ -1,0 +1,74 @@
+name: Docker Build And Push to Octopus
+
+on:
+  push:
+    branches: 
+      - master
+      - develop 
+      - 'feature/**'
+      - 'release/**'
+      - 'hotfix/**'
+  pull_request:
+    branches: 
+      - master
+      - develop
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      
+    - name: Setup dotnet - needed for gitversion
+      uses: actions/setup-dotnet@v3
+      with:
+        dotnet-version: | 
+          7.0.x
+          9.0.x
+            
+    - name: Fetch all history for all tags and branches
+      run: |
+        git config remote.origin.url https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}
+        git fetch --prune --unshallow
+        
+    - name: Install GitVersion
+      uses: gittools/actions/gitversion/setup@v3.2.0
+      with:
+        versionSpec: '6.2.x'
+      env:
+        ACTIONS_ALLOW_UNSECURE_COMMANDS: 'true'
+    - name: Use GitVersion
+      id: gitversion # step id used as reference for output values
+      uses: gittools/actions/gitversion/execute@v3.2.0
+      with:
+         disableCache: true
+         disableNormalization: false
+         disableShallowCloneCheck: false
+         useConfigFile: false
+         configFilePath: GitVersion.yml
+         updateAssemblyInfo: true
+         updateProjectFiles: false
+        
+    - name: SetVersionNumberEnvVariable
+      run: echo ::set-env name=versionNumber::${{ steps.gitversion.outputs.FullSemVer }} | sed "s/+/./"
+      env:
+        ACTIONS_ALLOW_UNSECURE_COMMANDS: 'true'
+      
+    - name: Docker Github Action
+      uses: zenato/docker-action@v1.0.0
+      with:
+        username: "marvel-vella"
+        password: ${{ secrets.GITHUB_TOKEN }}
+        repository: shoppinglistltd/mdns-repeater
+        tag: ${{ env.versionNumber }}
+        registry: docker.pkg.github.com
+
+    - name: Delete old Packages
+      uses: smartsquaregmbh/delete-old-packages@v0.2.0
+      with:
+        keep: 5
+        names: |
+          shoppinglistltd/mdns-repeater
